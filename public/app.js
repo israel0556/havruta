@@ -5,7 +5,8 @@ const $modal = document.getElementById('modal-root');
 const state = { user: null, tab: 'home', chatFilter: 'all', conv: null, poll: null,
                 badges: { messages: 0, notifications: 0 } };
 
-if (localStorage.getItem('khbrvt-theme') === 'dark') document.body.classList.add('dark');
+/* ברירת מחדל: מראה כהה יוקרתי (שחור וזהב), אלא אם המשתמש בחר בהיר */
+if (localStorage.getItem('khbrvt-theme') !== 'light') document.body.classList.add('dark');
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -49,6 +50,16 @@ function timeAgo(iso) {
   return new Date(iso).toLocaleDateString('he-IL');
 }
 const clock = (iso) => new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+
+/* שלד טעינה מנצנץ במקום טקסט "טוען…" */
+const skeletonHtml = (n = 3, media = true) => Array.from({ length: n }, () => `
+  <div class="skel" aria-hidden="true">
+    <div class="skel-head"><div class="circle"></div>
+      <div style="flex:1"><div class="line w40"></div><div class="line w70" style="margin:0"></div></div></div>
+    <div class="line w90"></div><div class="line w70"></div>
+    ${media ? '<div class="block"></div>' : ''}
+  </div>`).join('');
+const stagger = (i) => ` style="animation-delay:${Math.min(i, 8) * 65}ms"`;
 
 function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
 async function refreshBadges() {
@@ -154,12 +165,12 @@ function renderAuth() {
 }
 
 /* ---------- פוסטים ---------- */
-function postHtml(p) {
+function postHtml(p, i = 0) {
   const mine = p.author.id === state.user.id;
   const media = !p.mediaUrl ? '' : p.mediaType === 'video'
     ? `<video class="post-media" src="${esc(p.mediaUrl)}" controls playsinline preload="metadata"></video>`
     : `<img class="post-media" src="${esc(p.mediaUrl)}" alt="" loading="lazy">`;
-  return `<article class="card" data-post="${p.id}">
+  return `<article class="card" data-post="${p.id}"${stagger(i)}>
     <div class="post-head">${avatarHtml(p.author)}
       <div><div class="name">${esc(p.author.displayName)}</div>
       <div class="sub">@${esc(p.author.username)} · ${timeAgo(p.createdAt)}</div></div>
@@ -181,6 +192,7 @@ function bindPosts(root) {
       const r = await api(`/api/posts/${b.dataset.like}/like`, { method: 'POST' });
       b.classList.toggle('liked', r.liked);
       b.innerHTML = `${r.liked ? '❤️' : '🤍'} <span>${r.likeCount || ''}</span>`;
+      b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
     } catch (e) { toast(e.message); }
   }));
   root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
@@ -225,11 +237,11 @@ async function toggleComments(postId) {
 }
 
 async function renderHome() {
-  shell('<div class="empty">טוען פיד…</div>');
+  shell(skeletonHtml(3));
   try {
     const { posts } = await api('/api/posts?kind=post');
     const main = document.getElementById('main');
-    main.innerHTML = posts.length ? posts.map(postHtml).join('')
+    main.innerHTML = posts.length ? posts.map((p, i) => postHtml(p, i)).join('')
       : `<div class="empty"><span class="big">🌱</span>הפיד ריק עדיין.<br>
          לחצו על <b>+</b> ופרסמו את הפוסט הראשון!</div>`;
     bindPosts(main);
@@ -238,7 +250,7 @@ async function renderHome() {
 
 /* ---------- שורטס ---------- */
 async function renderShorts() {
-  shell('<div class="empty">טוען שורטס…</div>');
+  shell('<div class="skel" aria-hidden="true"><div class="block" style="height:calc(100dvh - 280px);min-height:340px"></div></div>');
   try {
     const { posts } = await api('/api/posts?kind=short');
     const main = document.getElementById('main');
@@ -355,7 +367,7 @@ async function renderChats() {
         `<button class="chip ${state.chatFilter === v ? 'active' : ''}" data-filter="${v}">${label}</button>`).join('')}
       <button class="chip" id="new-group" style="margin-inline-start:auto">👥 קבוצה חדשה</button>
     </div>
-    <div id="chat-list"><div class="empty">טוען…</div></div>`);
+    <div id="chat-list">${skeletonHtml(4, false)}</div>`);
   const main = document.getElementById('main');
   main.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     state.chatFilter = b.dataset.filter; renderChats();
@@ -389,9 +401,13 @@ async function loadChatList() {
   try {
     const [{ chats }, { groups }] = await Promise.all([api('/api/chats'), api('/api/groups')]);
     const f = state.chatFilter;
+    /* אנימציית כניסה רק בטעינה הראשונה, לא בכל רענון אוטומטי */
+    const anim = box.dataset.loaded ? '' : ' anim-in';
+    box.dataset.loaded = '1';
+    let idx = 0;
     let html = '';
     if (f !== 'dm') html += groups.map((g) => `
-      <button class="chat-item" data-group="${g.id}" data-member="${g.isMember ? 1 : 0}">
+      <button class="chat-item${anim}"${stagger(idx++)} data-group="${g.id}" data-member="${g.isMember ? 1 : 0}">
         <div class="avatar" style="background:linear-gradient(135deg,#7c3aed,#f97316)">${esc(g.emoji)}</div>
         <span class="grow"><span class="name">${esc(g.name)}</span>
         <span class="last">${g.isMember
@@ -402,7 +418,7 @@ async function loadChatList() {
           : '<span class="btn small">הצטרף</span>'}
       </button>`).join('');
     if (f !== 'groups') html += chats.map((c) => `
-      <button class="chat-item" data-dm="${c.user.id}">${avatarHtml(c.user)}
+      <button class="chat-item${anim}"${stagger(idx++)} data-dm="${c.user.id}">${avatarHtml(c.user)}
         <span class="grow"><span class="name">${esc(c.user.displayName)}</span>
         <span class="last">${esc(c.lastText)}</span></span>
         <span class="time">${clock(c.lastAt)}</span>
@@ -456,7 +472,7 @@ function openConv(conv) { state.conv = conv; render(); }
 async function renderConv() {
   stopPoll();
   const { type, id } = state.conv;
-  $app.innerHTML = '<div class="empty">טוען שיחה…</div>';
+  $app.innerHTML = `<main>${skeletonHtml(2, false)}</main>`;
   let data;
   try {
     data = await api(type === 'dm' ? `/api/messages/dm/${id}` : `/api/messages/group/${id}`);
@@ -484,13 +500,16 @@ async function renderConv() {
     if (!confirm('לעזוב את הקבוצה?')) return;
     await api(`/api/groups/${id}/leave`, { method: 'POST' }); go('chats');
   });
+  let drawnCount = -1; /* כדי להנפיש רק הודעות חדשות, לא כל רענון */
   const draw = (messages) => {
     const box = document.getElementById('messages');
     if (!box) return;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-    box.innerHTML = messages.length ? messages.map((m) => {
+    const freshFrom = drawnCount < 0 ? Math.max(0, messages.length - 6) : drawnCount;
+    drawnCount = messages.length;
+    box.innerHTML = messages.length ? messages.map((m, i) => {
       const me = m.sender.id === state.user.id;
-      return `<div class="bubble ${me ? 'me' : 'them'}">
+      return `<div class="bubble ${me ? 'me' : 'them'}${i >= freshFrom ? ' new-msg' : ''}"${i >= freshFrom ? stagger(i - freshFrom) : ''}>
         ${!me && type === 'group' ? `<div class="sender">${esc(m.sender.displayName)}</div>` : ''}
         ${esc(m.text)}
         <div class="meta">${clock(m.createdAt)}${me && type === 'dm' ? (m.readAt ? ' ✓✓' : ' ✓') : ''}</div>
@@ -524,13 +543,13 @@ async function renderConv() {
 
 /* ---------- התראות ---------- */
 async function renderNotifications() {
-  shell('<h1 class="page">התראות 🔔</h1><div class="empty">טוען…</div>');
+  shell('<h1 class="page">התראות 🔔</h1>' + skeletonHtml(3, false));
   try {
     const { notifications } = await api('/api/notifications');
     const main = document.getElementById('main');
     main.innerHTML = '<h1 class="page">התראות 🔔</h1>' + (notifications.length
-      ? notifications.map((n) => `
-        <div class="notif ${n.isRead ? '' : 'unread'}">${avatarHtml(n.actor || {})}
+      ? notifications.map((n, i) => `
+        <div class="notif ${n.isRead ? '' : 'unread'}"${stagger(i)}>${avatarHtml(n.actor || {})}
           <div style="flex:1"><div>${esc(n.text)}</div>
           <div class="muted small">${timeAgo(n.createdAt)}</div></div></div>`).join('')
       : '<div class="empty"><span class="big">🔕</span>אין התראות עדיין.</div>');
@@ -553,7 +572,7 @@ async function renderProfile() {
       </div>
     </div>
     <h2 style="font-size:18px;margin:6px 2px 12px">הפוסטים שלי</h2>
-    <div id="my-posts"><div class="empty">טוען…</div></div>`);
+    <div id="my-posts">${skeletonHtml(2)}</div>`);
   document.getElementById('logout-btn').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     state.user = null; state.tab = 'home'; render();
@@ -562,7 +581,7 @@ async function renderProfile() {
   try {
     const { posts } = await api(`/api/users/${u.id}/posts`);
     const box = document.getElementById('my-posts');
-    box.innerHTML = posts.length ? posts.map(postHtml).join('')
+    box.innerHTML = posts.length ? posts.map((p, i) => postHtml(p, i)).join('')
       : '<div class="empty">עדיין לא פרסמתם כלום.</div>';
     bindPosts(box);
   } catch (e) { toast(e.message); }
