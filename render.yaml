@@ -1,0 +1,25 @@
+# חברותא — פריסה אוטומטית ב-Render (Blueprint)
+# ב-Render: New + ← Blueprint ← בחרו את הריפו שמכיל את הקבצים האלה.
+databases:
+  - name: khbrvt-db
+    plan: free
+    databaseName: khbrvt
+    user: khbrvt
+
+services:
+  - type: web
+    name: khbrvt
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: khbrvt-db
+          property: connectionString
